@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Fleet Tracking</title>
+  <style>
+    #map { height: 100vh; width: 100%; }
+    #alerts {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      width: 250px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: rgba(255,255,255,0.9);
+      padding: 10px;
+      border-radius: 5px;
+      font-family: Arial, sans-serif;
+      box-shadow: 0 0 10px rgba(0,0,0,0.3);
+    }
+    .alert { margin-bottom: 5px; padding: 5px; border-radius: 3px; font-weight: bold; }
+    .OnRoute { background-color: #4CAF50; color: white; }  /* Green */
+    .Delayed { background-color: #FF9800; color: white; }  /* Orange */
+    .Emergency { background-color: #F44336; color: white; } /* Red */
+    #testAlert { margin-top: 10px; padding: 5px; width: 100%; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="alerts">
+    <h3>Alerts</h3>
+    <button id="testAlert">Test Alert</button>
+  </div>
+
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyClsEkPckxOlp1zsAotooFqwmBAyOeTkrQ"></script>
+  <script>
+    const map = new google.maps.Map(document.getElementById('map'), {
+      zoom: 5,
+      center: { lat: 20.5937, lng: 78.9629 } // India center
+    });
+
+    const socket = io();
+    const markers = {};
+    const paths = {};
+    const infoWindows = {};
+    const alertsDiv = document.getElementById('alerts');
+
+    // Icons for vehicle types
+    const typeIcons = {
+      Truck: 'http://maps.google.com/mapfiles/kml/shapes/truck.png',
+      Ambulance: 'http://maps.google.com/mapfiles/kml/shapes/hospitals.png',
+      Car: 'http://maps.google.com/mapfiles/kml/shapes/cabs.png'
+    };
+
+    // Colors for status
+    const statusColors = {
+      OnRoute: 'green',
+      Delayed: 'orange',
+      Emergency: 'red'
+    };
+
+    // Listen for vehicle updates from server
+    socket.on('vehicleUpdate', vehicle => {
+      const pos = { lat: vehicle.lat, lng: vehicle.lng };
+
+      // Determine icon with status color
+      const icon = {
+        url: typeIcons[vehicle.type] || 'http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png',
+        scaledSize: new google.maps.Size(32, 32),
+        labelOrigin: new google.maps.Point(16, 40)
+      };
+
+      // Add or update marker
+      if (markers[vehicle.name]) {
+        markers[vehicle.name].setPosition(pos);
+      } else {
+        markers[vehicle.name] = new google.maps.Marker({
+          position: pos,
+          map,
+          title: vehicle.name,
+          icon: icon,
+          label: { text: vehicle.name, color: 'black', fontWeight: 'bold' }
+        });
+
+        infoWindows[vehicle.name] = new google.maps.InfoWindow({
+          content: `<b>${vehicle.name}</b><br>Type: ${vehicle.type}<br>Status: ${vehicle.status}<br>Speed: 0 km/h<br>Lat: ${vehicle.lat.toFixed(4)}, Lng: ${vehicle.lng.toFixed(4)}`
+        });
+
+        markers[vehicle.name].addListener('click', () => {
+          infoWindows[vehicle.name].open(map, markers[vehicle.name]);
+        });
+      }
+
+      // Update InfoWindow content dynamically
+      infoWindows[vehicle.name].setContent(
+        `<b>${vehicle.name}</b><br>
+         Type: ${vehicle.type}<br>
+         Status: ${vehicle.status}<br>
+         Speed: ${vehicle.speed ? vehicle.speed.toFixed(2) + ' km/h' : '0 km/h'}<br>
+         Lat: ${vehicle.lat.toFixed(4)}, Lng: ${vehicle.lng.toFixed(4)}`
+      );
+
+      // Draw/update path
+      if (!paths[vehicle.name]) {
+        paths[vehicle.name] = new google.maps.Polyline({
+          map,
+          path: [pos],
+          geodesic: true,
+          strokeColor: statusColors[vehicle.status] || 'blue',
+          strokeOpacity: 0.7,
+          strokeWeight: 4
+        });
+      } else {
+        const path = paths[vehicle.name].getPath();
+        path.push(new google.maps.LatLng(pos.lat, pos.lng));
+      }
+
+      // Add alert if status is Delayed or Emergency
+      if (vehicle.status === 'Delayed' || vehicle.status === 'Emergency') {
+        const alertDiv = document.createElement('div');
+        alertDiv.className = `alert ${vehicle.status.replace(' ', '')}`;
+        alertDiv.textContent = `${vehicle.name} is ${vehicle.status}`;
+        alertsDiv.appendChild(alertDiv);
+        setTimeout(() => alertsDiv.removeChild(alertDiv), 10000);
+      }
+    });
+
+    // Manual Test Alert button
+    document.getElementById('testAlert').addEventListener('click', () => {
+      const alertDiv = document.createElement('div');
+      alertDiv.className = 'alert Emergency';
+      alertDiv.textContent = 'Test Alert: Vehicle in Emergency';
+      alertsDiv.appendChild(alertDiv);
+      setTimeout(() => alertsDiv.removeChild(alertDiv), 10000);
+    });
+  </script>
+</body>
+</html>
